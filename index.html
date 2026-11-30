@@ -565,7 +565,7 @@
         <div class="tag">②</div>
         <div class="txt">
           <b>원장님 진료 코멘트</b>
-          <p><b style="display:inline;font-size:inherit">텍스트로 적거나</b>, 카톡방 코멘트를 <b style="display:inline;font-size:inherit">텍스트 파일(.txt 등)로 올리면</b> 아이 이름·보호자 이름까지 자동으로 읽어 옵니다. 다듬지 않아도 2단계에서 보호자용 문구가 됩니다.</p>
+          <p><b style="display:inline;font-size:inherit">텍스트로 적거나</b>, 카톡방 코멘트를 <b style="display:inline;font-size:inherit">텍스트 파일(.txt 등)로 올리면</b> 아이 이름·보호자 이름까지 자동으로 읽어 옵니다. 다듬지 않아도 2단계에서 보호자용 문구가 됩니다. 차트를 그대로 붙여넣어도(HX·PE·Tx·PLAN) 오늘 진행한 것과 앞으로의 계획 중심으로 풀어 씁니다.</p>
 
           <div class="memo">
             <div class="memo-label">
@@ -620,7 +620,7 @@
       <div class="num">2</div>
       <div>
         <h2>보호자 발송용 문구 만들기</h2>
-        <span class="hint">1단계 ②의 코멘트를 그대로 넣어도 오타·메모체 말투를 다듬고, 번호 없이 부드러운 한 문단으로 완성됩니다.</span>
+        <span class="hint">1단계 ②의 코멘트를 그대로 넣어도 오타·메모체 말투를 다듬고, 번호 없이 부드러운 한 문단으로 완성됩니다. 차트(HX·Tx·PLAN)를 통째로 붙여넣으면 오늘 한 일과 앞으로의 계획 중심으로 풀어 씁니다.</span>
       </div>
     </div>
     <div class="step-body">
@@ -678,6 +678,7 @@
         <div class="metaline">
           <span class="pill">공백 포함 <b>300자 미만</b> 자동 맞춤</span>
           <span class="pill">번호 없이 부드러운 문단</span>
+          <span class="pill">차트(HX·TX·PLAN)도 그대로</span>
           <span class="pill">펫메이트 링크 1개</span>
         </div>
       </div>
@@ -2677,6 +2678,446 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     return out.join('\n');
   }
 
+  /* ===================== 차트(HX·PE·TX·DX·PLAN) → 보호자 말 ===================== */
+  /* 동물병원 차트를 그대로 붙여넣어도 보호자가 읽을 수 있게
+     「오늘 진행한 것 → 앞으로의 계획」 순서로 풀어 쓴다.
+     Tx) 의 영문 시술·약품명처럼 병원 안에서만 쓰는 말은 그대로 내보내지 않는다. */
+
+  var CHART_LABEL = {
+    'hx': 'hx', 'h/x': 'hx', 'cc': 'hx', 'c/c': 'hx', 'history': 'hx', 's': 'hx',
+    '병력': 'hx', '문진': 'hx', '주증': 'hx',
+    'pe': 'pe', 'p/e': 'pe', 'pr': 'pe', 'p/r': 'pe', 'physical': 'pe', '신체검사': 'pe', 'o': 'pe',
+    'tx': 'tx', 't/x': 'tx', 'treatment': 'tx', '처치': 'tx', '치료': 'tx',
+    'dx': 'dx', 'd/x': 'dx', 'diagnosis': 'dx', '진단': 'dx', 'a': 'dx',
+    'plan': 'plan', 'paln': 'plan', 'plna': 'plan', '계획': 'plan', 'rx': 'plan', '처방': 'plan', 'p': 'plan'
+  };
+  var CHART_LINE = /^([A-Za-z][A-Za-z\/]{0,8}|[가-힣]{1,6})([)\]\.:\-–])?\s*(.*)$/;
+  var CHART_BULLET = /^[•·▶◆◇■□○●★*\-–]\s*/;
+
+  /* 차트 섹션으로 나눈다. 인식한 라벨이 2가지 미만이면 차트가 아닌 것으로 본다. */
+  function readChart(text){
+    var secs = [], cur = null, labels = {};
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function(raw){
+      var t = raw.replace(/^[ \t]+|[ \t]+$/g, '');
+      if (!t) return;
+      var rest = t.replace(CHART_BULLET, '').trim();
+      var key = '', body = '';
+      var m = rest.match(CHART_LINE);
+      if (m){
+        var cand = CHART_LABEL[m[1].toLowerCase()];
+        var tail = (m[3] || '').replace(CHART_BULLET, '').trim();
+        /* 영문 라벨은 ‘PE 정상’처럼 한 줄에 내용을 붙여도 인식,
+           한글 라벨은 ‘처치)’ ‘처치’처럼 라벨만 있을 때 (본문 낱말과 겹치지 않게) */
+        if (cand && (m[2] || !tail || /^[A-Za-z\/]+$/.test(m[1]))){ key = cand; body = tail; }
+      }
+      if (key){
+        cur = { key: key, lines: [] };
+        secs.push(cur);
+        labels[key] = 1;
+        if (body) cur.lines.push(body);
+        return;
+      }
+      if (!cur){ cur = { key: '', lines: [] }; secs.push(cur); }
+      cur.lines.push(rest);
+    });
+    if (Object.keys(labels).length < 2) return null;
+    var hasText = secs.some(function(s){ return s.lines.length > 0; });
+    return hasText ? secs : null;
+  }
+
+  /* 차트에서 자주 쓰는 부위 낱말 */
+  function areaOf(t){
+    t = String(t || '');
+    if (/귀|이개|耳/.test(t)) return '귀';
+    if (/눈|안구|각막|안검|眼/.test(t)) return '눈';
+    if (/코|비강|콧/.test(t)) return '코';
+    if (/입|구강|잇몸|치아|이빨|치석/.test(t)) return '입';
+    if (/피부|털|가죽/.test(t)) return '피부';
+    if (/배|복부|복통|장|위/.test(t)) return '배';
+    if (/다리|관절|보행|무릎|발목/.test(t)) return '다리';
+    if (/허리|등|척추/.test(t)) return '등';
+    if (/항문|肛/.test(t)) return '항문';
+    if (/방광|소변|배뇨|요도/.test(t)) return '소변';
+    return '';
+  }
+
+  /* 증상: 차트 용어를 보호자가 쓰는 말로. 같은 뜻(가려움·소양감)은 한 번만. */
+  var SYM_RULES = [
+    { key: 'itch',    re: /소양감|가려움|가렵|긁/,
+      noun: function(a){ return (a ? a + ' ' : '') + '가려움'; },
+      seo: function(a, alt){
+        var n = '가려움' + (alt ? '(' + alt + ')' : '');
+        return a ? a + '에 ' + n + '이 있어서' : n + '이 있어서';
+      },
+      was: function(a, alt){
+        var n = '가려움' + (alt ? '(' + alt + ')' : '');
+        return a ? a + '에 ' + n + '이 있었어요' : n + '이 있었어요';
+      } },
+    { key: 'pain',    re: /통증|아파|아픔|복통|통원/,
+      noun: function(a){ return (a ? a + ' ' : '') + '통증'; },
+      seo:  function(a){ return a ? a + '가 아파서' : '통증이 있어서'; },
+      was:  function(a){ return a ? a + '가 아팠어요' : '통증이 있었어요'; } },
+    { key: 'vomit',   re: /구토|토했|토함|게움|구역/,
+      noun: function(){ return '구토'; },
+      seo:  function(){ return '구토를 해서'; },
+      was:  function(){ return '구토를 했어요'; } },
+    { key: 'diarrhea', re: /설사|무른변|묽은변|혈변/,
+      noun: function(){ return '설사'; },
+      seo:  function(){ return '설사를 해서'; },
+      was:  function(){ return '설사를 했어요'; } },
+    { key: 'cough',   re: /기침|콜록|해소/,
+      noun: function(){ return '기침'; },
+      seo:  function(){ return '기침을 해서'; },
+      was:  function(){ return '기침을 했어요'; } },
+    { key: 'appetite', re: /식욕\s*(?:저하|부진|감소|없)|밥을\s*안|사료를\s*안|사료\s*거부/,
+      noun: function(){ return '식욕 저하'; },
+      seo:  function(){ return '식욕이 없어서'; },
+      was:  function(){ return '식욕이 없었어요'; } },
+    { key: 'vital',   re: /활력\s*(?:저하|감소|없)|기운\s*없|처짐|처져/,
+      noun: function(){ return '기운 없음'; },
+      seo:  function(){ return '기운이 없어서'; },
+      was:  function(){ return '기운이 없었어요'; } },
+    { key: 'fever',   re: /발열|고열|열이\s*(?:있|나|높)|체온\s*(?:3[89]|4\d)/,
+      noun: function(){ return '발열'; },
+      seo:  function(){ return '열이 있어서'; },
+      was:  function(){ return '열이 있었어요'; } },
+    { key: 'swell',   re: /부종|붓기|부어|붓/,
+      noun: function(a){ return (a ? a + ' ' : '') + '붓기'; },
+      seo:  function(a){ return a ? a + '가 부어서' : '붓기가 있어서'; },
+      was:  function(a){ return a ? a + '가 부었어요' : '붓기가 있었어요'; } },
+    { key: 'bloat',   re: /팽만|배가\s*빵빵|복부\s*팽창/,
+      noun: function(){ return '복부 팽만'; },
+      seo:  function(){ return '배가 팽팽해서'; },
+      was:  function(){ return '배가 팽팽했어요'; } },
+    { key: 'dehyd',   re: /탈수/,
+      noun: function(){ return '탈수'; },
+      seo:  function(){ return '탈수 기운이 있어서'; },
+      was:  function(){ return '탈수 기운이 있었어요'; } },
+    { key: 'limp',    re: /절뚝|파행|절음|다리를\s*못/,
+      noun: function(){ return '다리 절음'; },
+      seo:  function(){ return '다리를 절어서'; },
+      was:  function(){ return '다리를 절었어요'; } },
+    { key: 'eye',     re: /눈곱|눈물|충혈|각막/,
+      noun: function(){ return '눈곱·눈물'; },
+      seo:  function(){ return '눈곱과 눈물이 있어서'; },
+      was:  function(){ return '눈곱과 눈물이 있었어요'; } },
+    { key: 'ear',     re: /귀지|귀\s*(?:냄새|분비물|진물)|이도\s*분비/,
+      noun: function(){ return '귀 분비물'; },
+      seo:  function(){ return '귀에서 분비물이 있어서'; },
+      was:  function(){ return '귀에서 분비물이 있었어요'; } },
+    { key: 'skin',    re: /탈모|발진|발적|피부\s*(?:병변|염|가려)/,
+      noun: function(){ return '피부 병변'; },
+      seo:  function(){ return '피부에 병변이 있어서'; },
+      was:  function(){ return '피부에 병변이 있었어요'; } }
+  ];
+
+  function chartSymptoms(t){
+    t = String(t || '');
+    if (!t) return [];
+    var found = [], seen = {};
+    var altItch = (/소양감/.test(t) && /가려움/.test(t)) ? '소양감' : '';
+    SYM_RULES.forEach(function(r){
+      if (!r.re.test(t)) return;
+      var at = t.search(r.re);
+      var a = areaOf(t.slice(Math.max(0, at - 10), at + 12)) || areaOf(t);
+      var k = r.key + '|' + a;
+      if (seen[k]) return;
+      seen[k] = 1;
+      found.push({ rule: r, area: a, alt: r.key === 'itch' ? altItch : '' });
+    });
+    return found;
+  }
+  function symJoin(list, form){
+    if (!list.length) return '';
+    if (list.length === 1){
+      var f = list[0];
+      return f.rule[form](f.area, f.alt);
+    }
+    var usedArea = {}, nouns = list.map(function(f){
+      var n = f.rule.noun(f.area);
+      if (f.area && usedArea[f.area] && n.indexOf(f.area + ' ') === 0) n = n.slice(f.area.length + 1);
+      if (f.area) usedArea[f.area] = 1;
+      return n;
+    });
+    var last = nouns[nouns.length - 1];
+    var all = nouns.join(', ');
+    if (form === 'seo') return all + (hasBatchim(last) ? '이 있어서' : '가 있어서');
+    if (form === 'was') return all + (hasBatchim(last) ? '이 있었어요' : '가 있었어요');
+    return all;
+  }
+
+  /* 오늘 한 처치·검사. 병원 내부 영문 시술·약품명은 부위만 살려 「귀 처치」 수준으로. */
+  var TX_DONE = [
+    [/혈액\s*검사|cbc|blood/i, '혈액 검사', 'test'],
+    [/생화학|biochem/i, '혈액 검사', 'test'],
+    [/소변|urinal|ua\b/i, '소변 검사', 'test'],
+    [/엑스레이|x-?ray|radiograph|방사선/i, '엑스레이 촬영', 'test'],
+    [/초음파|ultrasound/i, '초음파 검사', 'test'],
+    [/중성화|ohe|ovariohysterectomy|castrat|neuter/i, '중성화 수술', 'care'],
+    [/스케일링|scaling|치석\s*제거/i, '스케일링', 'care'],
+    [/발치|extraction/i, '발치', 'care'],
+    [/봉합|suture/i, '봉합 처치', 'care'],
+    [/수액|fluid|n\/s|saline|노말|ringer|하트만|\bIV\b/i, '수액 처치', 'care'],
+    [/세척|flush|irrigat/i, '처치', 'care']
+  ];
+  function onlyLatin(t){
+    return !/[가-힣]/.test(String(t || '')) && /[A-Za-z]/.test(String(t || ''));
+  }
+  function txPhrase(tx, area){
+    var t = String(tx || '').trim();
+    if (!t) return '';
+    var a = areaOf(t) || area || '';
+    var tests = [], cares = [], seen = {}, unknown = false;
+    TX_DONE.forEach(function(r){
+      if (!r[0].test(t)) return;
+      var nm = r[1];
+      if (nm === '처치') nm = (a ? a + ' ' : '') + '처치';
+      if (seen[nm]) return;
+      seen[nm] = 1;
+      if (r[2] === 'test') tests.push(nm); else cares.push(nm);
+    });
+    if (!tests.length && !cares.length){
+      /* 영문 약품·기구 이름만 늘어놓은 줄은 이름을 그대로 내보내지 않는다 */
+      if (onlyLatin(t)) return a ? a + ' 처치를 해 드렸어요' : '';
+      if (a) return a + ' 처치를 해 드렸어요';
+      return '';
+    }
+    var join = function(arr){
+      if (!arr.length) return '';
+      if (arr.length === 1) return arr[0];
+      var prev = arr[arr.length - 2];
+      return arr.slice(0, -1).join(', ') + (hasBatchim(prev) ? '과 ' : '와 ') + arr[arr.length - 1];
+    };
+    var tp = join(tests), cp = join(cares);
+    var out = '';
+    if (tp) out += tp + (hasBatchim(tests[tests.length - 1]) ? '을' : '를') + ' 했어요';
+    if (tp && cp) out = out.replace(/(을|를) 했어요$/, '도 하고');
+    if (cp) out += (out ? ' ' : '') + cp + (hasBatchim(cares[cares.length - 1]) ? '을' : '를') + ' 해 드렸어요';
+    return out;
+  }
+
+  /* 진단 이름 */
+  function dxKo(t){
+    return String(t || '')
+      .replace(/외이염/g, '귀 염증(외이염)')
+      .replace(/피부염/g, '피부 염증')
+      .replace(/방광염/g, '방광 염증')
+      .replace(/췌장염/g, '췌장 염증')
+      .replace(/신부전/g, '신장 기능 저하')
+      .replace(/간\s*(?:수치|효소)\s*상승/g, '간 수치 상승')
+      .replace(/\s*[,;]\s*/g, ', ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
+  /* 예방접종 약어 → 보호자가 아는 말 */
+  var VACC = [
+    [/RV[-\s]?K\b|RABIES|광견병/i, '광견병 예방접종'],
+    [/DHPPL|DHPP|DAPP|DA2PP|종합백신|5종|8종/i, '종합백신 예방접종'],
+    [/CORONA|CCoV|코로나/i, '코로나 장염 예방접종'],
+    [/KC\b|켄넬코프|BORDETELLA/i, '켄넬코프 예방접종'],
+    [/FVRCP|고양이\s*종합/i, '고양이 종합백신 예방접종'],
+    [/FELV|백혈병/i, '고양이 백혈병 예방접종'],
+    [/CPV|파보/i, '파보 장염 예방접종']
+  ];
+  function vaccName(t){
+    for (var i = 0; i < VACC.length; i++) if (VACC[i][0].test(t)) return VACC[i][1];
+    return '';
+  }
+
+  /* 먹는 약·바르는 약 안내 */
+  var MED_RULES = [
+    [/점안|안약|eye\s*drop/i, '안약', '넣어 주시고'],
+    [/연고|크림|ointment|cream|도포/i, '연고', '발라 주시고'],
+    [/스프레이|spray/i, '스프레이', '뿌려 주시고'],
+    [/샴푸|shampoo|목욕/i, '샴푸', '씻겨 주시고'],
+    [/시럽|syrup/i, '시럽', '먹여 주시고'],
+    [/산제|가루약|분말/i, '가루약', '먹여 주시고'],
+    [/내복약|먹는\s*약|정제|알약|캡슐|tablet|capsule|처방약/i, '약', '먹여 주시고']
+  ];
+  var FREQ_RULES = [
+    [/\bSID\b|\bQD\b|1일\s*1회|하루\s*(?:한|1)\s*번/i, '하루 한 번'],
+    [/\bBID\b|1일\s*2회|하루\s*(?:두|2)\s*번/i, '하루 두 번'],
+    [/\bTID\b|1일\s*3회|하루\s*(?:세|3)\s*번/i, '하루 세 번'],
+    [/\bQID\b|1일\s*4회|하루\s*(?:네|4)\s*번/i, '하루 네 번'],
+    [/\bQOD\b|격일|이틀에\s*한\s*번/i, '이틀에 한 번']
+  ];
+  var FREQ_ANY = /1일\s*\d회|하루\s*(?:한|두|세|네|\d)\s*번|주\s*\d\s*회|\b(?:SID|BID|TID|QID|QD|QOD|QW)\b/gi;
+  var NUM_KO = { '1': '한', '2': '두', '3': '세', '4': '네', '5': '다섯', '6': '여섯', '7': '일곱' };
+
+  function freqKo(t){
+    var w = String(t || '').match(/주\s*(\d+)\s*회/);
+    if (w) return '일주일에 ' + (NUM_KO[w[1]] || w[1]) + ' 번';
+    for (var i = 0; i < FREQ_RULES.length; i++) if (FREQ_RULES[i][0].test(t)) return FREQ_RULES[i][1];
+    return '';
+  }
+  function durKo(t){
+    var rest = String(t || '').replace(FREQ_ANY, ' ');
+    var m = rest.match(/(\d+)\s*(일|주|개월|달|년)\s*(?:간|동안|씩|치)?/);
+    if (!m) return '';
+    var n = m[1], u = m[2];
+    if (u === '주') u = '주일';
+    return n + u + ' 동안';
+  }
+  function startKo(t){
+    var m = String(t || '').match(/(내일|오늘|모레|당일|지금|저녁|아침)\s*부터/);
+    return m ? m[1] + '부터' : '';
+  }
+  function whenKo(t){
+    var m = String(t || '').match(/(\d+)\s*(일|주|개월|달|년)\s*(?:뒤|후|이내|내)/);
+    if (!m) return '';
+    var n = m[1], u = m[2];
+    if (u === '주') u = '주일';
+    return n + u + ' 뒤';
+  }
+  function medKo(line, area){
+    var name = '', verb = '';
+    for (var i = 0; i < MED_RULES.length; i++){
+      if (MED_RULES[i][0].test(line)){ name = MED_RULES[i][1]; verb = MED_RULES[i][2]; break; }
+    }
+    var topical = /점안|안약|연고|크림|도포|스프레이|샴푸/i.test(line);
+    var fbArea = /^(귀|눈|피부|입|코)$/.test(area || '') ? area : '';
+    var a = areaOf(line) || (topical ? fbArea : '') || '';
+    if (!name){
+      /* 이름을 모르는 한글 약 이름(‘췌장 효소제’ 등)은 그대로 살린다 */
+      var core = String(line).replace(FREQ_ANY, ' ')
+        .replace(/(\d+)\s*(일|주|개월|달|년)\s*(?:간|동안|씩)?/g, ' ')
+        .replace(/(내일|오늘|모레|당일|지금)\s*부터/g, ' ')
+        .replace(/[0-9]/g, ' ').replace(/\s{2,}/g, ' ').trim();
+      if (!core || !/[가-힣]/.test(core) || core.length > 14 || /처방|투약|투여/.test(core)) return '';
+      name = core;
+      verb = /연고|크림/.test(core) ? '발라 주시고'
+           : /안약|점안/.test(core) ? '넣어 주시고'
+           : /샴푸/.test(core) ? '씻겨 주시고'
+           : /스프레이/.test(core) ? '뿌려 주시고'
+           : '먹여 주시고';
+    }
+    if (!topical) a = '';
+    if (name === '안약' && a === '눈') a = '';
+    var s = '';
+    var st = startKo(line);
+    if (st) s += st + ' ';
+    s += (a ? a + ' ' : '') + name;
+    s += hasBatchim(name) ? '을' : '를';
+    var bits = [];
+    var fq = freqKo(line), du = durKo(line);
+    if (fq) bits.push(fq);
+    if (du) bits.push(du);
+    if (bits.length) s += ' ' + bits.join(', ');
+    return s + ' ' + verb;
+  }
+
+  function applyDo(s, withDo){
+    return withDo ? s.replace(/(을|를) (했어요|해 드렸어요)$/, '도 $2') : s;
+  }
+
+  /* 차트 → 보호자용 한 문단 (오늘 진행한 것 → 앞으로의 계획)
+     300자를 넘길 것 같으면 ‘오늘’ 쪽 자잘한 항목부터 덜어 내고,
+     집에서 돌보는 안내(앞으로의 계획)는 마지막까지 남긴다. */
+  function chartToBody(text, pet){
+    var secs = readChart(text);
+    if (!secs) return '';
+    var pick = function(){
+      var keys = [].slice.call(arguments), out = [];
+      secs.forEach(function(s){ if (keys.indexOf(s.key) >= 0) out = out.concat(s.lines); });
+      return out;
+    };
+    var hx = pick('hx', 'pe').join(' ');
+    var tx = pick('tx').join(' ');
+    var dx = pick('dx').join(', ');
+    var planLines = pick('plan');
+
+    var syms = chartSymptoms(hx);
+    var symArea = syms.length ? syms[0].area : areaOf(hx);
+    var txP = txPhrase(tx, symArea);
+    var done = [], care = [], future = [], rest = [];
+    var revisit = '', observe = false;
+
+    planLines.forEach(function(L){
+      var t = L.replace(/^[ \t]+|[ \t]+$/g, '');
+      if (!t) return;
+      var v = vaccName(t);
+      if (/(접종|주사|백신|vaccin)/i.test(t) && /(예정|다음|추후|익월|내년)/.test(t)){
+        var nextV = v || '다음 예방접종';
+        future.push(nextV + (hasBatchim(nextV) ? '은' : '는') + ' ' +
+          (whenKo(t) || '다음에') + ' 예정이에요');
+        return;
+      }
+      if (v && /(접종|주사|백신|vaccin)/i.test(t)){
+        done.push(v + (hasBatchim(v) ? '을' : '를') + ' 했어요');
+        return;
+      }
+      if (/재진|재검|재방문|다음\s*(?:내원|진료)|내원\s*(?:권장|권고|필요|하세요)|follow\s*-?\s*up/i.test(t)){
+        var when = whenKo(t);
+        var recheck = /재검/.test(t);
+        revisit = (when ? when + ' ' : '') +
+                  (recheck ? '다시 검사해 보시면 좋겠어요' : '다시 내원해 주세요');
+        return;
+      }
+      if (/경과\s*(?:관찰|지켜|보)/.test(t)){ observe = true; return; }
+      var hasMed = /점안|안약|연고|크림|도포|시럽|산제|가루약|스프레이|샴푸|내복약|먹는\s*약/.test(t);
+      var hasDose = /1일\s*\d회|하루\s*(?:한|두|세|네|\d)\s*번|주\s*\d\s*회|\d+\s*(?:일|주|개월)\s*(?:간|동안)|SID|BID|TID|QID/i.test(t);
+      if (hasMed || (hasDose && !/재진|재검/.test(t))){
+        var med = medKo(t, symArea);
+        if (med){ care.push(med); return; }
+      }
+      if (/(처방|투약|투여)/.test(t)){ done.push('약을 처방해 드렸어요'); return; }
+      rest.push(t);
+    });
+
+    function build(o){
+      var today = [], planSents = [];
+      var list = syms.slice(0, o.sym);
+      /* ① 오늘 진행한 것 */
+      if (list.length && txP) today.push(symJoin(list, 'seo') + ' ' + txP + '.');
+      else if (list.length) today.push(symJoin(list, 'was') + '.');
+      else if (txP) today.push(txP + '.');
+      if (o.dx && dx){
+        var d = dxKo(dx);
+        if (d) today.push(d + (hasBatchim(d) ? '으로' : '로') + ' 진단됐어요.');
+      }
+      done.slice(0, o.done).forEach(function(p, i){
+        today.push(applyDo(p, today.length > 0 || i > 0) + '.');
+      });
+      /* ② 앞으로의 계획 */
+      var careText = care.slice(0, o.care).join(', ');
+      var last = revisit || (observe ? '경과를 지켜봐 주세요' : '');
+      if (!last && careText) last = '증상이 계속되면 다시 내원해 주세요';
+      if (careText) planSents.push(last ? careText + ', ' + last : careText);
+      else if (last) planSents.push(last);
+      future.forEach(function(x){ planSents.push(x); });
+      if (o.rest) rest.forEach(function(t){
+        var x = speechifyLine(t);
+        if (x) planSents.push(x);
+      });
+      planSents = planSents.map(function(x){
+        x = x.replace(/\s+$/, '');
+        return /[.!?…]$/.test(x) ? x : x + '.';
+      });
+      var b = today.join(' ').replace(/\s+/g, ' ').trim();
+      if (planSents.length) b += (b ? ' ' : '') + planSents.join(' ').replace(/\s{2,}/g, ' ');
+      if (!b) return '';
+      return '오늘 ' + (pet ? pet + ' ' : '') + '진료 결과, ' + b;
+    }
+
+    /* 머리말·링크 자리를 빼고 본문이 들어갈 길이 (전체 300자 미만) */
+    var budget = 198;
+    var steps = [
+      { sym: 9, dx: true,  done: 9, care: 9, rest: true },
+      { sym: 4, dx: true,  done: 9, care: 9, rest: true },
+      { sym: 4, dx: false, done: 9, care: 9, rest: true },
+      { sym: 3, dx: false, done: 9, care: 4, rest: false },
+      { sym: 2, dx: false, done: 4, care: 2, rest: false }
+    ];
+    var body = '';
+    for (var k = 0; k < steps.length; k++){
+      body = build(steps[k]);
+      if (body && charLen(body) <= budget) break;
+    }
+    if (!body) return '';
+    return fixTypos(body);
+  }
+
   /* ---------- 보고체 → 보호자용 따뜻한 말투 ---------- */
   var WARM_PHRASES = [
     [/시기\s*바랍니다/g, '시면 좋겠어요'],
@@ -3405,8 +3846,8 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     current = pick;
 
     var nm = resolvedNames();
-    var body = tidyBody(stripNameLines(memo));
-    if (body) body = paragraphize(body, nm.pet);
+    var raw = stripNameLines(memo);
+    var body = chartToBody(raw, nm.pet) || paragraphize(tidyBody(raw), nm.pet);
 
     var out = compose({
       body: body,
