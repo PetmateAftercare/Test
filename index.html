@@ -666,7 +666,7 @@
 
       <div class="chatwrap">
         <div class="chathead"><span>보호자에게 보낼 문구</span><span class="ok">예시</span></div>
-<div class="bubble">안녕하세요, 김민지 보호자님 🐱
+<div class="bubble">안녕하세요, 누아 보호자님 🐱
 <span id="exHosp">우리들 동물병원입니다. (since 2003)</span>
 
 오늘 누아 진료 결과, 심장사상충 예방약 넥스가드 급여했어요. 체중 4.2kg으로 안정적이고 컨디션도 양호해요.
@@ -1759,6 +1759,8 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
   var BAD_NAME = /^(감소|증가|정상|이상|없음|유지|처방|검사|확인|필요|개선|악화|진행|반복|보호자|반려동물|반려견|반려묘|아이|환자|이름|결과|치료|수술|약물|주의|권장|관리|내원|재진|사진|동영상)$/;
 
   function isGuardian(s){ return /^[가-힣]{2,4}$/.test(s) && !BAD_NAME.test(s); }
+  /* 차트 머리글·증상 단어는 아이 이름으로 보지 않는다 */
+  var CHART_WORD = /^(HX|Hx|CC|PR|PE|TX|Tx|DX|PLAN|오늘|환자|보호자|진단|처치|검사|처방|내원|초진|재진|구토|설사|기침|발열|발작|경련|피부|가려움|눈물|콧물|귀|치아|잇몸|관절|중성화|예방접종|접종|수술|마취|입원|퇴원|식욕|활력|체중|다음|참고|메모)$/;
   function isPet(s){
     if (!s || BAD_NAME.test(s)) return false;
     return /^[가-힣]{1,8}$/.test(s) || /^[A-Z][A-Za-z]{1,10}$/.test(s);
@@ -1803,7 +1805,33 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
       m = t.match(/([가-힣]{2,4})\s*보호자(?:님)?/);
       if (m && isGuardian(tidyName(m[1]))) guardian = tidyName(m[1]);
     }
+    /* ⑥ 차트 맨 위에 아이 이름만 한 줄 (예: 럭키) — 증상·처치 말이 아니면 아이 이름으로 본다 */
+    if (!pet){
+      var lines = t.split(/\r\n|\r|\n/), firstLine = '', filled = 0;
+      for (var li = 0; li < lines.length; li++){
+        if (!lines[li].replace(/\s+/g, '')) continue;
+        filled++;
+        if (!firstLine) firstLine = lines[li].replace(/^\s+|\s+$/g, '');
+      }
+      var nameLine = /^[가-힣]{1,8}$/.test(firstLine) || /^[A-Z][A-Za-z]{1,10}$/.test(firstLine);
+      if (nameLine && filled >= 2 && !CHART_WORD.test(firstLine) && !isMedicalWord(firstLine)){
+        pet = tidyName(firstLine);
+      }
+    }
     return { pet: pet, guardian: guardian };
+  }
+
+  /* 증상·처치·검사 말은 아이 이름이 아니다 */
+  var MED_WORDS = null;
+  function isMedicalWord(s){
+    if (!MED_WORDS){
+      MED_WORDS = [];
+      TOPICS.forEach(function(t){
+        t[1].concat(t[2]).forEach(function(k){ if (k.length >= 2) MED_WORDS.push(k); });
+      });
+    }
+    var n = norm(s);
+    return MED_WORDS.some(function(k){ return n.indexOf(k) >= 0; });
   }
 
   /* ---------- 카톡 대화 내보내기(.txt) 읽기 ---------- */
@@ -2392,7 +2420,8 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     ['kidney',     ['신장','콩팥','신부전','요독','sdma','bun','크레아티닌','단백뇨','신장수치'], ['신장','신부전'], ['사상충']],
     ['urinary',    ['방광','요로','결석','배뇨','소변','혈뇨','빈뇨','전립선','요실금'], ['방광','요로','결석','배뇨','소변'], []],
     ['eye',        ['눈물','눈곱','안구','각막','결막','백내장','녹내장','안약','눈이'], ['눈','안과','각막','결막','백내장'], []],
-    ['ear',        ['귀를','귀가','귓','외이','중이','이염','귀지','고막'], ['귀','외이','이염'], []],
+    /* 귀 진료는 '귀청소·귀관리·귀세정' 카드까지 함께 찾는다(내원·접종 안내 카드로 밀리지 않게) */
+    ['ear',        ['귀를','귀가','귀에','귀에서','귀청소','귀지','귀연고','귀약','귀세척','귓','외이','중이','이염','고막','flushing'], ['귀청소','귀관리','귀세정','귀','외이','이염','귀지'], []],
     ['dental',     ['치아','치과','잇몸','치주','치석','스케일링','발치','구취','입냄새','구강'], ['치과','치주','구강','스케일링','치석'], []],
     ['skin',       ['피부','가려움','아토피','농피','탈모','곰팡이','알레르기'], ['피부','아토피','알레르기','가려움','농피'], ['비만세포','지방종','종양','치근단']],
     ['joint',      ['관절','슬개골','십자인대','파행','절뚝','디스크','척추'], ['관절','슬개골','십자인대','파행','디스크'], []],
@@ -2435,14 +2464,18 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     a.forEach(function(x){ if (!seen[x]) { seen[x] = 1; out.push(x); } });
     return out;
   }
+  /* terms 항목은 글자('귀') 또는 { t:'귀', w:1 } — w는 그 말의 비중 */
   function cardScore(card, terms, sp, weight){
     var its = tagItems(card), title = norm(card.t);
-    var s = 0, why = [], matched = 0;
-    terms.forEach(function(term){
+    var s = 0, why = [], matchedW = 0, totalW = 0;
+    terms.forEach(function(tt){
+      var term = (tt && tt.t) || tt;
+      var tw = (tt && tt.w) || 1;
+      totalW += tw;
       var got = 0;
       if (hasTerm(title, term)){
-        got = 8 * weight;
-        if (title.indexOf(term) === 0) got += 3 * weight;
+        got = 8 * weight * tw;
+        if (title.indexOf(term) === 0) got += 3 * weight * tw;
       }
       var cnt = 0, best = 0;
       its.forEach(function(it){
@@ -2454,11 +2487,11 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
         else v = 4 * term.length / Math.max(it.length, term.length);
         if (v > best) best = v;
       });
-      got += (best + Math.min(cnt, 4) * 0.9) * weight;
-      if (got > 0){ s += got; why.push(term); matched++; }
+      got += (best + Math.min(cnt, 4) * 0.9) * weight * tw;
+      if (got > 0){ s += got; why.push(term); matchedW += tw; }
     });
     if (s <= 0) return null;
-    s *= Math.sqrt(matched / terms.length);
+    s *= Math.sqrt(matchedW / Math.max(totalW, 0.001));
     if (card.s === 0) s *= 1.18;
     else if (sp && card.s !== sp) s *= 0.08;
     else if (sp && card.s === sp) s *= 1.06;
@@ -2476,6 +2509,28 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     [/(?:alkp|alp|alt|ast)/g, '간수치'],
     [/(?:bun|sdma|crea|크레아티닌)/g, '신장']
   ];
+  /* 차트에서 먼저 나온 말이 오늘의 주된 진료다 → 그 말에 더 큰 비중을 준다.
+     귀 세척(flushing)·귀연고까지 했으면 귀청소·귀관리·귀세정 카드를 우선한다. */
+  function weightTerms(active, c2){
+    var cleaning = /(flushing|귀청소|귀세정|귀연고|귀약|이도세정)/.test(c2);
+    var list = active.slice();
+    /* 글에 ‘귀’만 적혔어도 귀를 씻고 연고를 넣었으면, 그 처치에 맞는 카드를 찾는다 */
+    if (cleaning && active.indexOf('귀') >= 0){
+      ['귀청소', '귀관리', '귀세정'].forEach(function(t){ if (list.indexOf(t) < 0) list.push(t); });
+    }
+    var pos = {}, first = 1e9;
+    list.forEach(function(t){
+      var i = c2.indexOf(t);
+      if (i < 0) i = 1e9;
+      pos[t] = i;
+      if (i < first) first = i;
+    });
+    return list.map(function(t){
+      var w = (pos[t] > first + 6) ? 0.6 : 1;
+      if (cleaning && /^귀(청소|관리|세정)$/.test(t)) w = 1;
+      return { t: t, w: w };
+    });
+  }
   function analyse(comment){
     var c = (comment || '').replace(/\s+/g, '').toLowerCase();
     var c2 = c;
@@ -2487,11 +2542,12 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     var all = [], excl = [];
     trig.forEach(function(t){ all = all.concat(t[2]); excl = excl.concat(t[3]); });
     var active = uniq(all.filter(function(t){ return c2.indexOf(t) >= 0; }));
+    var terms = weightTerms(active, c2);
     var blocked = function(card){ return excl.some(function(e){ return c.indexOf(e) < 0 && card.t.indexOf(e) >= 0; }); };
     var list = [];
     CARDS.forEach(function(card){
       if (blocked(card)) return;
-      var r = active.length ? cardScore(card, active, sp, 1) : null;
+      var r = terms.length ? cardScore(card, terms, sp, 1) : null;
       if (r) list.push({ card: card, s: r.s, why: r.why });
     });
     list.sort(byScore);
@@ -3750,7 +3806,9 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
   }
 
   function compose(o){
-    var head = '안녕하세요, ' + (o.name ? o.name + ' 보호자님 ' : '보호자님 ') + o.emoji + '\n' +
+    /* 맨 위 인사는 환축(아이) 이름으로: 「안녕하세요, 럭키 보호자님 🐾」 */
+    var who = o.pet ? o.pet + ' 보호자님' : (o.name ? o.name + ' 보호자님' : '보호자님');
+    var head = '안녕하세요, ' + who + ' ' + o.emoji + '\n' +
                (o.hospital || hospitalLine());
     var linkLine = '💛 ' + (o.pet ? o.pet + ' 건강에' : '건강에') + ' 도움 되는 정보도 같이 보내드려요 👇';
     var tail = linkLine + '\n' + o.url;
@@ -3862,11 +3920,11 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     whoami.hidden = false;
     if (nm.pet || nm.guardian){
       whoami.className = 'whoami';
-      whoami.textContent = '👤 ' + (nm.guardian ? nm.guardian + ' 보호자님' : '보호자님') +
-        (nm.pet ? ' · 🐾 ' + nm.pet : '') + ' — 이 이름으로 문구를 만들었어요';
+      whoami.textContent = '👤 ' + (nm.pet ? '🐾 ' + nm.pet + ' 보호자님' : nm.guardian + ' 보호자님') +
+        (nm.pet && nm.guardian ? ' (' + nm.guardian + ' 님)' : '') + ' — 이 이름으로 문구를 만들었어요';
     } else {
       whoami.className = 'whoami miss';
-      whoami.textContent = '👤 이름을 못 찾아 「보호자님」으로 시작했어요. 코멘트에 「릴리 ( 이원정 님 )」처럼 적으면 자동으로 들어갑니다.';
+      whoami.textContent = '👤 이름을 못 찾아 「보호자님」으로 시작했어요. 코멘트 첫 줄에 「럭키」처럼 아이 이름을 한 줄로 적거나 「럭키 ( 이원정 님 )」처럼 적으면 자동으로 들어갑니다.';
     }
 
     pvText.innerHTML = esc(out.msg).split(esc(pick.card.u)).join('<span class="lnk">' + esc(pick.card.u) + '</span>');
