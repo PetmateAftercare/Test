@@ -2110,7 +2110,18 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     var c = { t: p[0], g: p[1] || '', s: parseInt(p[2], 10) || 0, u: 'https://m.pet-mate.net/' + p[3] };
     CARDS.push(c); byUrl[c.u] = c;
   });
-  var FALLBACK_URL = 'https://m.pet-mate.net/aa2h7yi3';
+  /* 방문 전 안내 카드(내원 준비사항·방문 요령 등)는 진료를 마친 뒤 보내는
+     애프터케어 추천과 기본(폴백) 카드에서 뺀다. 제목과 해시태그로 알아본다. */
+  var PREVISIT_RE = /(?:내원|방문|병원\s*가기|검진)\s*(?:준비|전|요령|안내)|방문\s*스트레스|동물병원\s*대기실|원내\s*펫티켓/;
+  function isPreVisit(c){
+    if (!c) return false;
+    var t = c.t || '', g = c.g || '';
+    if (PREVISIT_RE.test(t)) return true;
+    return /동물병원/.test(t) && PREVISIT_RE.test(g);
+  }
+  /* 증상·키워드가 전혀 안 걸릴 때 쓰는 기본 카드: 진료 후 보호자에게 두루 도움이 되는
+     일반 건강관리 카드. 앞에서부터 카드 목록에 실제로 있는 것을 쓴다. */
+  var FALLBACK_CODES = ['ye5q2wod', 'ipnkvl5g', '7jsgldel'];
   var DEFAULT_CARDS = CARDS.slice();          /* 기본 내장 목록 (복원용) */
 
   /* ===================== ③ 내 병원 엑셀(.xlsx) 카드 목록 ===================== */
@@ -2427,7 +2438,8 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
   ];
 
   var DOG_RE = /강아지|멍|댕|포메|말티|시츄|푸들|골든|진돗|진도|비글|코기|리트리버|치와와|닥스|불독|스피츠/;
-  var CAT_RE = /고양이|냥|묘|코숏|러시안|페르시안|샴|브리티시|스코티시|먼치킨/;
+  /* 「샴푸」의 ‘샴’이 샴 고양이로 읽히지 않게 한다 */
+  var CAT_RE = /고양이|냥|묘|코숏|러시안|페르시안|샴(?!푸)|브리티시|스코티시|먼치킨/;
   var SPECIES_PREFIX = /^(고양이|강아지|반려견|반려묘|멍냥이|멍냥|반려동물)/;
 
   function detectSpecies(t){
@@ -2487,6 +2499,11 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     else s *= 0.85;
     return { s: s, why: why };
   }
+  /* 카드 제목이나 해시태그에 그 말이 있는지 (처치 우선 가산에 쓴다) */
+  function cardHasTerm(card, term){
+    if (hasTerm(norm(card.t), term)) return true;
+    return tagItems(card).some(function(it){ return it.indexOf(term) >= 0; });
+  }
   function byScore(a, b){
     if (b.s !== a.s) return b.s - a.s;
     return a.card.t.length - b.card.t.length;
@@ -2500,13 +2517,22 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
   ];
   /* 차트에서 먼저 나온 말이 오늘의 주된 진료다 → 그 말에 더 큰 비중을 준다.
      귀 세척(flushing)·귀연고까지 했으면 귀청소·귀관리·귀세정 카드를 우선한다. */
-  function weightTerms(active, c2){
+  /* 오늘 실제로 한 처치·진단·처방을 나타내는 말. 이 말이 있는 줄(구절)에 같이 적힌
+     증상·처치 이름은 일반 단어보다 높은 비중을 준다(진료 처치 우선 매칭). */
+  var TREAT_ACTION_RE = /(?:처치|처방|투약|투여|도포|바르|발라|넣어|세척|세정|청소|주사|놓았|맞았|수술|발치|스케일링|중성화|드레싱|클리닝|flushing|급여|검사|초음파|엑스레이|x-?ray|촬영|시행)/;
+  function treatClauses(raw){
+    return String(raw || '').split(/[.,;:!?\/\n·、()\[\]]/)
+      .map(function(s){ return s.replace(/\s+/g, '').toLowerCase(); })
+      .filter(function(s){ return s && TREAT_ACTION_RE.test(s); });
+  }
+  function weightTerms(active, c2, raw){
     var cleaning = /(flushing|귀청소|귀세정|귀연고|귀약|이도세정)/.test(c2);
     var list = active.slice();
     /* 글에 ‘귀’만 적혔어도 귀를 씻고 연고를 넣었으면, 그 처치에 맞는 카드를 찾는다 */
     if (cleaning && active.indexOf('귀') >= 0){
       ['귀청소', '귀관리', '귀세정'].forEach(function(t){ if (list.indexOf(t) < 0) list.push(t); });
     }
+    var treat = treatClauses(raw);
     var pos = {}, first = 1e9;
     list.forEach(function(t){
       var i = c2.indexOf(t);
@@ -2516,7 +2542,11 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     });
     return list.map(function(t){
       var w = (pos[t] > first + 6) ? 0.6 : 1;
-      if (cleaning && /^귀(청소|관리|세정)$/.test(t)) w = 1;
+      /* 실제로 한 처치·진단·처방 구절 안에 있는 말을 가장 세게 */
+      var done = t.length > 1 && treat.some(function(seg){ return seg.indexOf(t) >= 0; });
+      if (done) w = Math.max(w, 1.4);
+      /* 귀 세척·귀 연고까지 했으면 귀청소·귀관리·귀세정 카드를 으뜸으로 */
+      if (cleaning && /^귀(청소|관리|세정)$/.test(t)) w = 1.6;
       return { t: t, w: w };
     });
   }
@@ -2531,12 +2561,22 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     var all = [], excl = [];
     trig.forEach(function(t){ all = all.concat(t[2]); excl = excl.concat(t[3]); });
     var active = uniq(all.filter(function(t){ return c2.indexOf(t) >= 0; }));
-    var terms = weightTerms(active, c2);
+    var terms = weightTerms(active, c2, comment);
     var blocked = function(card){ return excl.some(function(e){ return c.indexOf(e) < 0 && card.t.indexOf(e) >= 0; }); };
+    /* 오늘 실제로 한 처치·진단·처방(비중 1.4 이상)에 맞는 카드에 가산점을 준다.
+       증상 단어만 걸린 카드보다 처치에 직접 맞는 카드를 1순위로 올리기 위해서다. */
+    var doneTerms = terms.filter(function(t){ return t.w >= 1.4; });
+    function treatBonus(card, r){
+      if (!r || !doneTerms.length) return;
+      var hit = 0;
+      doneTerms.forEach(function(t){ if (cardHasTerm(card, t.t)) hit++; });
+      if (hit) r.s += 4 * hit;
+    }
     var list = [];
     CARDS.forEach(function(card){
-      if (blocked(card)) return;
+      if (blocked(card) || isPreVisit(card)) return;
       var r = terms.length ? cardScore(card, terms, sp, 1) : null;
+      treatBonus(card, r);
       if (r) list.push({ card: card, s: r.s, why: r.why });
     });
     list.sort(byScore);
@@ -2546,7 +2586,7 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
       var loose = uniq(all.filter(function(t){ return c2.indexOf(t) < 0; }));
       if (loose.length){
         CARDS.forEach(function(card){
-          if (used[card.u] || blocked(card)) return;
+          if (used[card.u] || blocked(card) || isPreVisit(card)) return;
           var r = cardScore(card, loose, sp, 0.3);
           if (r) list.push({ card: card, s: r.s, why: r.why });
         });
@@ -2560,7 +2600,18 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     if (a.list.length){
       return { card: a.list[0].card, why: a.list[0].why, active: a.active, sp: a.sp, list: a.list, auto: true };
     }
-    return { card: byUrl[FALLBACK_URL] || CARDS[0], why: [], active: [], sp: a.sp, list: a.list, auto: true, fallback: true };
+    return { card: fallbackCard(), why: [], active: [], sp: a.sp, list: a.list, auto: true, fallback: true };
+  }
+  /* 기본 카드: 방문 전 안내가 아니면서, 엑셀 목록에 있으면 정해 둔 일반 건강관리 카드,
+     없으면 방문 전 안내가 아닌 공통(강아지·고양이) 카드 중에서 고른다. */
+  function fallbackCard(){
+    for (var i = 0; i < FALLBACK_CODES.length; i++){
+      var c = byUrl['https://m.pet-mate.net/' + FALLBACK_CODES[i]];
+      if (c && !isPreVisit(c)) return c;
+    }
+    var pool = CARDS.filter(function(c){ return !isPreVisit(c) && c.s === 0; });
+    if (!pool.length) pool = CARDS.filter(function(c){ return !isPreVisit(c); });
+    return pool[0] || CARDS[0];
   }
 
   /* ===================== 문구 조립 ===================== */
