@@ -1818,7 +1818,38 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
         pet = tidyName(firstLine);
       }
     }
+    /* ⑦ 한 줄로 적은 메모의 첫 낱말 (예: ‘럭키. 눈병. 안약 조제.’)
+       뒤에 증상·처치 말이 이어질 때만 아이 이름으로 본다 */
+    if (!pet){
+      var firstRow = '';
+      t.split(/\r\n|\r|\n/).forEach(function(L){ if (!firstRow && L.replace(/\s+/g, '')) firstRow = L.trim(); });
+      var m7 = firstRow.match(/^([가-힣]{1,8}|[A-Z][A-Za-z]{1,10})\s*(?:[.。,、·:;；!?]|\s)/);
+      if (m7){
+        var cand7 = tidyName(m7[1]);
+        var rest7 = firstRow.slice(firstRow.indexOf(m7[1]) + m7[1].length).replace(/^[\s.。,、·:;；!?]+/, '');
+        var restHead = rest7.split(/[\s.。,、;；!?]+/).filter(function(x){ return x; })[0] || '';
+        if (isPet(cand7) && !CHART_WORD.test(cand7) && !isMedicalWord(cand7) &&
+            !NM_NAME_BLOCK.test(cand7) && restHead && nmKnownWord(restHead)) pet = cand7;
+      }
+    }
     return { pet: pet, guardian: guardian };
+  }
+
+  /* 아이 이름으로 쓰이면 안 되는 진료 말 */
+  var NM_NAME_BLOCK = /^(?:눈병|눈물|눈곱|안약|연고|소화제|항생제|진통제|처방|조제|투약|검사|재진|재검|주사|수액|엑스레이|초음파|입원|수술|발치|중성화|접종|예방접종|스케일링|경과|관찰|거부|식이|체중|체온|심박|호흡)$/;
+  /* 증상·약·처치로 알아볼 수 있는 낱말인가 (짧은 메모 해석용) */
+  function nmKnownWord(w){
+    w = String(w || '').replace(/[.。,、;；!?:]+$/, '');
+    if (!w) return false;
+    if (CHART_WORD.test(w) || isMedicalWord(w)) return true;
+    if (typeof NM_SYM !== 'undefined' && NM_SYM[w]) return true;
+    if (typeof NM_AREA_RE !== 'undefined' && NM_AREA_RE.test(w)) return true;
+    if (typeof NM_SYM_RE !== 'undefined' && w.length <= 12 && NM_SYM_RE.test(w)) return true;
+    if (typeof NM_MED_RE !== 'undefined' && NM_MED_RE.test(w)) return true;
+    if (typeof NM_ACT_RE !== 'undefined' && NM_ACT_RE.test(w)) return true;
+    if (typeof NM_TREAT_RE !== 'undefined' && NM_TREAT_RE.test(w)) return true;
+    if (typeof NM_EXAM_RE !== 'undefined' && NM_EXAM_RE.test(w)) return true;
+    return false;
   }
 
   /* 증상·처치·검사 말은 아이 이름이 아니다 */
@@ -3772,6 +3803,237 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     return null;
   }
 
+  /* ===== 짧은 명사형 메모(‘눈병. 안약 조제.’)를 보호자 말투로 =====
+     원장님이 ‘눈병. 안약 조제.’처럼 낱말만 적어도 부드러운 문장으로 이어 준다.
+     없는 병명·투약 횟수는 지어내지 않고, 적힌 내용만 문장으로 바꾼다. */
+  var NM_SYM = {
+    '눈병':'눈이 불편한 증상(눈병)', '눈물':'눈물이 나는 증상', '눈곱':'눈곱이 끼는 증상',
+    '귀 가려움':'귀가 가려운 증상', '귀가려움':'귀가 가려운 증상', '귀지':'귀지가 많이 낀 증상',
+    '귀 통증':'귀가 아픈 증상', '피부 가려움':'피부가 가려운 증상', '가려움':'가려운 증상',
+    '발진':'피부 발진', '탈모':'털이 빠지는 증상', '피부병':'피부에 불편한 증상(피부병)',
+    '식욕 저하':'식욕이 떨어진 증상', '기력 저하':'기운이 없는 증상', '기운 없음':'기운이 없는 증상',
+    '기침':'기침 증상', '콧물':'콧물 증상', '구토':'구토 증상', '설사':'설사 증상',
+    '혈변':'혈변 증상', '혈뇨':'혈뇨 증상', '발작':'발작 증상', '절뚝':'절뚝거리는 증상',
+    '통증':'통증', '부종':'붓는 증상', '발열':'열이 나는 증상',
+    '체중 감소':'체중이 줄어든 증상', '체중 증가':'체중이 늘어난 증상', '식욕 부진':'식욕이 떨어진 증상'
+  };
+  var NM_AREA_RE = /^(?:귀|눈|피부|코|입|배|다리|관절|치아|잇몸|항문|발|목|눈꺼풀|혀)$/;
+  var NM_SYM_RE = /(눈병|눈물|눈곱|가려움|가려|통증|아파|구토|설사|기침|콧물|혈변|혈뇨|발작|경련|절뚝|탈모|발진|염증|부종|붓|발열|식욕|기력|피로|탈수|기생충|곰팡이|피부|입냄새|치석|잇몸)/;
+  var NM_MED_RE = /^(?:안약|점안액|눈연고|귀약|귀연고|연고|크림|내복약|먹는약|알약|가루약|시럽|소화제|항생제|진통제|소염제|영양제|비타민|유산균|구충제|스프레이|샴푸|수액|링거|주사|처방약|약)$/;
+  var NM_MED_TAIL = /(?:안약|연고|크림|시럽|약|제|액|수액|링거|주사)$/;
+  var NM_ACT_RE = /^(?:조제|처방|투약|투여|급여|점안|도포|주사)$/;
+  var NM_TREAT_RE = /^(?:처치|시행|완료|세정|검사|촬영|스케일링|발치|중성화|접종|입원|수술)$/;
+  var NM_EXAM_RE = /^(?:혈액검사|소변검사|엑스레이|방사선|초음파|피검사|전혈검사)$/;
+  var NM_DOSE_RE = /^(?:1\s*일\s*\d\s*회|하루\s*\S+\s*번|주\s*\d\s*회|\d+\s*일치|\d+\s*일분)$/;
+
+  /* 마지막 한글 글자의 받침으로 조사를 고른다 (괄호·마침표가 붙어 있어도) */
+  function nmParticle(word, withB, noB){
+    var m = String(word || '').match(/[가-힣](?=[^가-힣]*$)/);
+    if (!m) return noB;
+    return ((m[0].charCodeAt(0) - 0xAC00) % 28) ? withB : noB;
+  }
+  function nmDose(t){
+    var m = String(t || '').match(/^1\s*일\s*(\d+)\s*회$/);
+    if (m) return '하루 ' + m[1] + '번';
+    m = String(t || '').match(/^주\s*(\d+)\s*회$/);
+    if (m) return '일주일에 ' + m[1] + '번';
+    return String(t || '').replace(/\s+/g, ' ');
+  }
+  function nmActVerb(act){
+    if (act === '조제') return '조제해 드렸어요.';
+    if (act === '투약' || act === '투여') return '투약해 드렸어요.';
+    if (act === '급여') return '챙겨 드렸어요.';
+    if (act === '점안') return '점안해 드렸어요.';
+    if (act === '도포') return '발라 드렸어요.';
+    if (act === '주사') return '주사해 드렸어요.';
+    return '처방해 드렸어요.';
+  }
+  /* 약 이름에 맞는 안내 동작: 점안·도포·먹여… */
+  function nmCareVerb(names){
+    var m = names.join(' ');
+    var eye = /안약|점안액|눈연고/.test(m);
+    var ear = /귀약|귀연고/.test(m);
+    var apply = !eye && !ear && /연고|크림/.test(m);
+    var oral = /내복약|먹는약|알약|가루약|시럽|소화제|항생제|진통제|소염제|영양제|비타민|유산균|구충제/.test(m) ||
+               (!eye && !ear && !apply && /약/.test(m));
+    var spray = /스프레이/.test(m);
+    var shampoo = /샴푸/.test(m);
+    var kinds = [eye, ear, apply, oral, spray, shampoo].filter(function(x){ return x; }).length;
+    if (!kinds) return /수액|링거/.test(m) ? '' : '사용해';
+    if (kinds > 1) return '사용해';
+    if (eye) return '점안해';
+    if (ear) return '귀에 넣어';
+    if (apply) return '발라';
+    if (spray) return '뿌려';
+    if (shampoo) return '사용해';
+    return '먹여';
+  }
+
+  /* 여러 개를 두 개씩 ‘~와/과’로 묶어 쉼표를 줄인다 */
+  function nmList(items){
+    if (!items.length) return '';
+    if (items.length === 1) return items[0];
+    var pairs = [];
+    for (var i = 0; i < items.length; i += 2){
+      if (i + 1 < items.length)
+        pairs.push(items[i] + nmParticle(items[i], '과', '와') + ' ' + items[i + 1]);
+      else pairs.push(items[i]);
+    }
+    return pairs.length <= 2 ? pairs.join(', ') : pairs.join(' 및 ');
+  }
+
+  /* 서술형 메모라도 맨 앞의 짧은 증상 낱말은 문장으로 이어 준다: ‘눈병. 안약 처방합니다.’ */
+  function nmPrefixFix(t){
+    var frags = String(t || '').split(/[\n.。,、;；!?]+/).map(function(x){ return x.trim(); }).filter(Boolean);
+    if (frags.length < 2) return null;
+    var f0 = frags[0];
+    if (f0.split(' ').length > 3) return null;
+    if (/(습니다|니다|어요|아요|해요|예요|이에요|세요|음|함|됨|있고|하고)$/.test(f0)) return null;
+    if (!(NM_SYM[f0] || NM_AREA_RE.test(f0) || (f0.length <= 8 && NM_SYM_RE.test(f0)))) return null;
+    var phrase = NM_SYM[f0] || (NM_AREA_RE.test(f0) ? f0 + '에 불편한 증상' : f0);
+    var nextTok = (frags[1].split(' ')[0] || '');
+    var couple = NM_MED_RE.test(nextTok) || NM_MED_TAIL.test(nextTok) || /^(?:처방|조제|투약|점안|도포)/.test(nextTok);
+    var head = phrase + nmParticle(phrase, '이', '가') + (couple ? ' 있어서' : ' 있었어요.');
+    var tail = frags.slice(1).join('. ').replace(/[.\s]+$/, '');
+    return (head + ' ' + tail + '.').replace(/\s{2,}/g, ' ').trim();
+  }
+
+  /* 명사형 메모를 문장으로. 명사형이 아니면 null을 돌려 기존 다듬기에 맡긴다. */
+  function naturalizeNounMemo(text){
+    var t = String(text || '').replace(/\r/g, '').trim();
+    if (!t) return null;
+    /* 이미 ‘~했어요·~드렸어요’ 같은 서술어가 있으면 문장은 그대로 두고 앞머리 증상만 잇는다 */
+    if (/(습니다|니다|드려요|주세요|하세요|보여요|됐어요|했어요|어요|아요|예요|이에요|세요)/.test(t)) return nmPrefixFix(t);
+    /* ‘…있고’ ‘…먹음’처럼 메모체로 이어 쓴 글은 손대지 않는다 */
+    if (/(있고|하고|하며|되며|보임|먹음|마심|잘\s*먹|잘\s*자|활발|보챔|움직임|[가-힣](?:음|함|됨)(?=[\s.,!?)]|$))/.test(t.replace(/다음/g, '담'))) return nmPrefixFix(t);
+    /* 투약 횟수는 따로 떼어 둔다: ‘귀약 처방 1일 2회’ */
+    t = t.replace(/(1\s*일\s*\d\s*회|하루\s*\S+\s*번|주\s*\d\s*회)/g, ' · $1 · ');
+    var frags = t.split(/[\n.。,、;；!?·]+/).map(function(x){ return x.trim(); }).filter(Boolean);
+    if (!frags.length || frags.length > 24) return null;
+
+    var syms = [], meds = [], treats = [], doses = [], others = [], revisit = '';
+
+    function take(fr){
+      fr = String(fr || '').replace(/\s+/g, ' ').trim();
+      if (!fr) return;
+      /* 재진·재검 안내 */
+      if (/(재진|재검|다음\s*내원|추후\s*내원|경과\s*관찰)/.test(fr)){
+        var w = fr.match(/((?:(?:\d+|한|두|세)\s*(?:개월|주일|주|달|일)|일주일|이주일)\s*(?:뒤|후)|다음\s*주|내일|모레)/);
+        var when = w ? w[1].replace(/\s+/g, ' ') : '';
+        var candRevisit = (when ? when + ' ' : '') + (/재검/.test(fr) ? '다시 검사해 보시면 좋겠어요.' : '다시 내원해 주세요.');
+        if (!revisit || (when && revisit.indexOf('다시') === 0)) revisit = candRevisit;
+        return;
+      }
+      if (NM_DOSE_RE.test(fr)){ doses.push(fr); return; }
+      var toks = fr.split(' ');
+      /* ‘눈병 안약 조제 귀 가려움’처럼 한 줄로 이어 써도 약+동작 자리를 찾아 나눈다 */
+      for (var ti = 1; ti < toks.length; ti++){
+        if (NM_ACT_RE.test(toks[ti]) && (NM_MED_RE.test(toks[ti - 1]) || NM_MED_TAIL.test(toks[ti - 1]))){
+          take(toks.slice(0, ti - 1).join(' '));
+          meds.push({ name: toks[ti - 1], act: toks[ti] });
+          take(toks.slice(ti + 1).join(' '));
+          return;
+        }
+      }
+      var last = toks[toks.length - 1];
+      /* ‘귀 세정 완료’ · ‘중성화 수술’ — 오늘 한 처치 */
+      var DONE_WORD = /^(?:처치|시행|완료)$/;
+      if (toks.length >= 2 && NM_TREAT_RE.test(last)){
+        var subj = toks.slice(0, -1).join(' ');
+        if (subj && !NM_SYM[subj] && !/^\d/.test(subj) && (!NM_AREA_RE.test(subj) || !DONE_WORD.test(last))){
+          treats.push({ text: DONE_WORD.test(last) ? subj : subj + ' ' + last });
+          return;
+        }
+      }
+      if (/^(?:수액|링거)(?:\s*(?:처방|투여|급여|처치|주사))?$/.test(fr)){ treats.push({ text: '수액 처치' }); return; }
+      if (NM_ACT_RE.test(fr)){ meds.push({ name: '약', act: fr }); return; }
+      if (NM_MED_RE.test(fr)){ meds.push({ name: fr, act: '처방' }); return; }
+      if (NM_EXAM_RE.test(fr)){ treats.push({ text: fr }); return; }
+      if (NM_TREAT_RE.test(fr)){ treats.push({ text: fr }); return; }
+      if (NM_SYM[fr] || NM_AREA_RE.test(fr)){ syms.push(fr); return; }
+      if (fr.length <= 12 && NM_SYM_RE.test(fr)){
+        var parts = fr.split(' ').filter(function(x){ return x; });
+        var known = parts.filter(function(x){ return NM_SYM[x] || NM_AREA_RE.test(x) || NM_SYM_RE.test(x); });
+        if (parts.length > 1 && known.length === parts.length){
+          parts.forEach(function(x){ syms.push(x); });
+          return;
+        }
+        syms.push(fr); return;
+      }
+      others.push(fr);
+    }
+    frags.forEach(take);
+    if (!syms.length && !meds.length && !treats.length) return null;
+
+    /* 증상 */
+    var symWords = syms.map(function(s){
+      return NM_SYM[s] || (NM_AREA_RE.test(s) ? s + '에 불편한 증상' : s);
+    }).filter(function(x, i, a){ return a.indexOf(x) === i; });
+    var symClause = '';
+    if (symWords.length){
+      var lastW = symWords[symWords.length - 1];
+      symClause = nmList(symWords) + nmParticle(lastW, '이', '가') + ' 있어서';
+    }
+
+    /* 약 */
+    var medClauses = [], medNames = [];
+    if (meds.length){
+      var byAct = {}, order = [];
+      meds.forEach(function(m){
+        var a = NM_ACT_RE.test(m.act) ? m.act : '처방';
+        if (!byAct[a]){ byAct[a] = []; order.push(a); }
+        byAct[a].push(m.name);
+      });
+      order.forEach(function(a){
+        var names = byAct[a].filter(function(n, i, arr){ return arr.indexOf(n) === i; });
+        medNames = medNames.concat(names);
+        var lastN = names[names.length - 1];
+        medClauses.push(nmList(names) + nmParticle(lastN, '을', '를') + ' ' + nmActVerb(a));
+      });
+    }
+
+    /* 오늘 한 처치 */
+    var treatClauses = treats.map(function(x){
+      var n = x.text || '';
+      if (!n) return '처치를 해 드렸어요.';
+      if (n === '입원') return '입원했어요.';
+      if (/^(?:수술|스케일링|발치|중성화 수술|중성화|예방접종|접종)$/.test(n))
+        return n + nmParticle(n, '을', '를') + ' 했어요.';
+      return n + nmParticle(n, '을', '를') + ' 해 드렸어요.';
+    });
+
+    var clauses = [];
+    if (symClause && (treatClauses.length || medClauses.length)){
+      var firstC = treatClauses.length ? treatClauses.shift() : medClauses.shift();
+      clauses.push(symClause + ' ' + firstC);
+    } else if (symClause){
+      clauses.push(symClause.replace(/있어서$/, '있었어요.'));
+    }
+    clauses = clauses.concat(treatClauses, medClauses);
+    others.forEach(function(o){ clauses.push(/[.!?…]$/.test(o) ? o : o + '.'); });
+
+    if (meds.length){
+      var careVerb = nmCareVerb(medNames);
+      var care = careVerb ? '안내드린 대로' + (doses.length ? ' ' + nmDose(doses[0]) : '') + ' ' + careVerb : '';
+      if (care) clauses.push(revisit ? care + ' 주시고, ' + revisit
+                                     : care + ' 주시고, 증상이 계속되면 다시 내원해 주세요.');
+      else if (revisit) clauses.push(revisit);
+    } else if (revisit){
+      clauses.push(revisit);
+    }
+    return clauses.join(' ').replace(/\s{2,}/g, ' ').trim();
+  }
+
+  /* 본문 맨 앞에 남은 아이 이름(‘럭키.’)은 인사말에 이미 있으니 지운다 */
+  function stripPetHead(t, pet){
+    t = String(t || '');
+    if (!pet) return t;
+    var p = pet.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var re = new RegExp('^\\s*' + p + '\\s*(?:[.。,、·:;；!?\\-]+\\s*|\\s+|\\n\\s*|$)');
+    if (!re.test(t)) return t;
+    return t.replace(re, '').replace(/^[\s.。,、·:;；!?\-]+/, '');
+  }
+
   /* 정리된 본문을 번호 없이 부드러운 한 문단으로 */
   function paragraphize(body, pet){
     var items = parseItems(body);
@@ -3827,7 +4089,7 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
     if (cur) out.push(cur);
 
     /* 첫 문장이 아이 이름으로 시작하면 이름을 한 번만 쓴다 */
-    if (pet && out.length && out[0].indexOf(pet) === 0 && /^[\s,]/.test(out[0].slice(pet.length))){
+    if (pet && out.length && out[0].indexOf(pet) === 0 && /^[\s,·.:]/.test(out[0].slice(pet.length))){
       out[0] = out[0].slice(pet.length).replace(/^[\s,]+/, '');
       if (!out[0]) out.shift();
     }
@@ -3956,7 +4218,13 @@ A girl's best friend 동물매개치료|동물매개치료, 도우미견, 다운
 
     var nm = resolvedNames();
     var raw = stripNameLines(memo);
-    var body = chartToBody(raw, nm.pet) || paragraphize(tidyBody(raw), nm.pet);
+    /* 본문 맨 앞의 아이 이름(‘럭키.’)은 인사말에 있으니 지운다 */
+    var rawHead = stripPetHead(raw, nm.pet);
+    if (!rawHead.replace(/[\s.。,、;；!?]+/g, '')) rawHead = raw;
+    rawHead = rawHead.replace(/\(\s*[가-힣]{2,4}\s*님\s*\)/g, ' ').replace(/[ \t]{2,}/g, ' ').trim();
+    /* 낱말만 적은 짧은 메모(‘눈병. 안약 조제.’)는 부드러운 문장으로 먼저 이어 붙인다 */
+    var natMemo = naturalizeNounMemo(rawHead);
+    var body = chartToBody(raw, nm.pet) || paragraphize(tidyBody(natMemo || rawHead), nm.pet);
 
     var out = compose({
       body: body,
