@@ -1,7 +1,7 @@
 {
   "id": "/Test/",
-  "name": "Petmate Aftercare - 보호자 카톡 안내 작성기",
-  "short_name": "Petmate 안내",
+  "name": "보호자 카톡 안내 1분 작성 도우미",
+  "short_name": "카톡 안내 도우미",
   "description": "펫메이트 엑셀과 원장님 코멘트만 있으면 300자 미만 보호자 카톡 안내문이 1분 만에 완성됩니다.",
   "lang": "ko",
   "dir": "ltr",
